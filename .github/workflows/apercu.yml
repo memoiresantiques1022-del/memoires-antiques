@@ -28,7 +28,7 @@ jobs:
         working-directory: src
         run: |
           python render.py ../stories/cronos/partie-1.yaml -o ../out
-          python frames.py ../out/cronos-p1.mp4 ../out/cronos-p1-planche.jpg
+          python frames.py ../out/cronos-p1.mp4 ../out/cronos-p1-planche.jpg 0.4 1.0 2.5 6 13 20 28 40 55
       - name: Publier l'aperçu (release « apercu »)
         env:
           GH_TOKEN: ${{ github.token }}

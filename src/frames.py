@@ -12,8 +12,10 @@ for t in times:
     f = out.with_name(f"{out.stem}-{t:g}s.jpg")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", str(video), "-frames:v", "1",
                     "-q:v", "2", str(f)], check=True)
-    tiles.append(Image.open(f).resize((360, 640)))
-sheet = Image.new("RGB", (360 * len(tiles), 640))
+    tiles.append(Image.open(f).resize((640, 360)))
+cols = 3
+rows = (len(tiles) + cols - 1) // cols
+sheet = Image.new("RGB", (640 * cols, 360 * rows))
 for i, t in enumerate(tiles):
-    sheet.paste(t, (i * 360, 0))
+    sheet.paste(t, ((i % cols) * 640, (i // cols) * 360))
 sheet.save(out, quality=90)

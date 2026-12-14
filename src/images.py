@@ -8,7 +8,7 @@ from pathlib import Path
 import requests
 from PIL import Image, ImageOps
 
-W, H = 1080, 1920
+W, H = 1920, 1080  # format horizontal
 UA = {"User-Agent": "memoires-antiques-video-bot/1.0"}
 CACHE = Path(".cache/images")
 
@@ -61,7 +61,7 @@ def _pexels(query: str, n: int) -> list[str]:
         return []
     r = requests.get("https://api.pexels.com/v1/search", timeout=30,
                      headers={**UA, "Authorization": key},
-                     params={"query": query, "orientation": "portrait", "per_page": n})
+                     params={"query": query, "orientation": "landscape", "per_page": n})
     r.raise_for_status()
     return [p["src"]["large2x"] for p in r.json().get("photos", [])][:n]
 
@@ -128,6 +128,6 @@ def fetch(query: str, n: int = 2) -> list[Image.Image]:
 def fallback_card(logo: Path) -> Image.Image:
     """Image de secours si aucune photo n'est trouvée : le casque de la chaîne."""
     bg = Image.new("RGB", (int(W * 1.12), int(H * 1.12)), (6, 5, 0))
-    lg = Image.open(logo).convert("RGB").resize((1500, 1500))
-    bg.paste(lg, ((bg.width - 1500) // 2, (bg.height - 1500) // 2 - 80))
+    lg = Image.open(logo).convert("RGB").resize((1000, 1000))
+    bg.paste(lg, ((bg.width - 1000) // 2, (bg.height - 1000) // 2))
     return bg

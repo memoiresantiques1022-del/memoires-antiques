@@ -23,9 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 MUSIC = ROOT / "assets/music/ancient-war.mp3"
 LOGO = ROOT / "assets/brand/logo.png"
 BEBAS = str(ROOT / "assets/fonts/BebasNeue-Regular.ttf")
-CINZEL = str(ROOT / "assets/fonts/Cinzel-Bold.ttf")
 
-W, H, FPS = 1080, 1920, 30
+W, H, FPS = 1920, 1080, 30  # format horizontal 16:9
 VOICE_START = 0.35       # la voix démarre juste après le premier temps
 TAIL = 1.4               # musique après la dernière phrase
 TARGET = 61.0            # durée visée : une minute minimum
@@ -75,15 +74,36 @@ def draw_centered(d, y, s, font, fill, stroke=8):
            stroke_width=stroke, stroke_fill=BLACK)
 
 
-def draw_subtitle(d, group, keywords, font, y=1120):
+def draw_subtitle(d, group, keywords, font, t, y=800):
+    """Sous-titre net : capitales condensées, ombre portée, mots clés en jaune, apparition mot à mot."""
     words = [w["text"].upper() for w in group["words"]]
     space = text_w(d, " ", font)
     total = sum(text_w(d, w, font) for w in words) + space * (len(words) - 1)
     x = (W - total) / 2
     for w, raw in zip(words, group["words"]):
-        col = YELLOW if norm(raw["text"]) in keywords else WHITE
-        d.text((x, y), w, font=font, fill=col, stroke_width=9, stroke_fill=BLACK)
+        if t >= raw["start"] - 0.05:
+            col = YELLOW if norm(raw["text"]) in keywords else WHITE
+            d.text((x + 5, y + 6), w, font=font, fill=(0, 0, 0))
+            d.text((x, y), w, font=font, fill=col)
         x += text_w(d, w, font) + space
+
+
+def make_card(word: str, font_path: str) -> Image.Image:
+    """Carte plein écran « à la Not Rich Yet » : mot géant noir sur fond jaune, plus large que l'écran."""
+    card = Image.new("RGB", (W + 400, H), YELLOW)
+    noise = Image.effect_noise((W + 400, H), 18).point(lambda v: 255 - (255 - v) // 5)
+    card = Image.composite(card, Image.new("RGB", card.size, (205, 160, 0)), noise)
+    d = ImageDraw.Draw(card)
+    size = 980
+    f = ImageFont.truetype(font_path, size)
+    while d.textlength(word, font=f) > (W + 380) and size > 200:
+        size -= 20
+        f = ImageFont.truetype(font_path, size)
+    bbox = d.textbbox((0, 0), word, font=f)
+    x = (card.width - (bbox[2] - bbox[0])) / 2 - bbox[0]
+    y = (H - (bbox[3] - bbox[1])) / 2 - bbox[1]
+    d.text((x, y), word, font=f, fill=(8, 6, 0))
+    return card
 
 
 def mix_audio(voice: Path | None, dur: float, out: Path):
@@ -134,33 +154,46 @@ def render(story_path: Path, outdir: Path, fake_voice: bool = False) -> Path:
     music["strong"] = music["strong"] + [s + loop for s in music["strong"]]
     cuts = [0.0] + [b for b in music["beats"][CUT_EVERY::CUT_EVERY] if b < dur]
     strong = set(round(s, 1) for s in music["strong"])
-    hook_end = next((c for c in cuts if c >= 2.6), cuts[-1])
 
     # 3. Images (domaine public) pour chaque plan
     pool = []
     for q in ep.get("images", []):
-        pool += images.fetch(q, 2)
+        pool += images.fetch(q, 3)
         print(f"  {len(pool)} images après « {q} »")
     if not pool:
         pool = [images.fallback_card(LOGO)]
-    shots = [pool[i % len(pool)] for i in range(len(cuts))]
+    # on parcourt toutes les photos avant d'en réutiliser une, jamais deux fois de suite
+    import random
+    rng = random.Random(slug)
+    shots, bag = [], []
+    for _ in cuts:
+        if not bag:
+            bag = pool[:]
+            rng.shuffle(bag)
+            if shots and len(bag) > 1 and bag[-1] is shots[-1]:
+                bag.insert(0, bag.pop())
+        shots.append(bag.pop())
 
     # 4. Éléments fixes
-    f_title = ImageFont.truetype(BEBAS, 190)
-    f_sub = ImageFont.truetype(BEBAS, 128)
-    f_tag = ImageFont.truetype(BEBAS, 64)
-    f_brand = ImageFont.truetype(CINZEL, 44)
+    f_sub = ImageFont.truetype(BEBAS, 118)
     keywords = {norm(k) for k in ep.get("mots_cles", [])}
     subs = group_words(words)
+
+    # Cartes mot géant : un mot clé tombe sur une coupe -> ce plan devient une carte jaune
+    cards, last = {}, -99
+    for w in words:
+        if norm(w["text"]) not in keywords:
+            continue
+        ci = min(range(len(cuts)), key=lambda i: abs(cuts[i] - w["start"]))
+        if abs(cuts[ci] - w["start"]) < 0.3 and ci - last >= 4 and ci > 0:
+            cards[ci] = make_card(w["text"].upper(), BEBAS)
+            last = ci
     sub_starts = [s["start"] for s in subs]
     vign = Image.new("L", (W, H), 0)
     ImageDraw.Draw(vign).ellipse((-260, -160, W + 260, H + 160), fill=255)
     vign = vign.resize((W // 4, H // 4)).filter(ImageFilter.GaussianBlur(40)).resize((W, H))
     black = Image.new("RGB", (W, H), BLACK)
     flash = Image.new("RGB", (W, H), (255, 244, 200))
-    tag = f"{ep['serie'].upper()}  ·  PARTIE {ep['partie']}/{ep['total']}"
-    end_txt = (f"PARTIE {ep['partie'] + 1} : DEMAIN" if ep.get("suite_demain") else
-               f"PARTIE {ep['partie'] + 1} →  SUR LE PROFIL") if ep["partie"] < ep["total"] else "ABONNE-TOI"
 
     # 5. Image par image -> ffmpeg
     audio = outdir / f"{slug}-audio.m4a"
@@ -169,7 +202,7 @@ def render(story_path: Path, outdir: Path, fake_voice: bool = False) -> Path:
     ff = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
          "-r", str(FPS), "-i", "-", "-i", str(audio), "-map", "0:v", "-map", "1:a",
-         "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p",
          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", str(video)],
         stdin=subprocess.PIPE)
     beats_all = music["beats"]
@@ -178,35 +211,25 @@ def render(story_path: Path, outdir: Path, fake_voice: bool = False) -> Path:
         ci = bisect.bisect_right(cuts, t) - 1
         t0 = cuts[ci]
         dt = t - t0
-        img = shots[ci]
-        # zoom « coup de poing » à chaque coupe + poussée lente + pulsation sur chaque temps
         bi = bisect.bisect_right(beats_all, t) - 1
         pulse = math.exp(-(t - beats_all[bi]) * 12) if bi >= 0 else 0
-        z = 1.0 + 0.07 * math.exp(-dt * 10) + 0.025 * dt + 0.012 * pulse
-        sw, sh = int(W / z), int(H / z)
-        sx = (img.width - sw) // 2
-        sy = (img.height - sh) // 2
-        fr = img.crop((sx, sy, sx + sw, sy + sh)).resize((W, H), Image.BILINEAR)
-        fr = Image.composite(fr, black, vign)
-        d = ImageDraw.Draw(fr)
-
-        if t < hook_end:
-            lines = ep["titre"] if isinstance(ep["titre"], list) else [ep["titre"]]
-            y0 = 760 - 105 * (len(lines) - 1) - int(30 * math.exp(-t * 10))
-            for k, line in enumerate(lines):
-                draw_centered(d, y0 + k * 200, line.upper(), f_title, WHITE if k == 0 else YELLOW, 10)
+        if ci in cards:
+            # carte : le mot géant glisse de droite à gauche
+            seg = (cuts[ci + 1] if ci + 1 < len(cuts) else dur) - t0
+            off = int(380 * min(1, dt / max(seg, 0.1)) ** 0.6)
+            fr = cards[ci].crop((off, 0, off + W, H))
         else:
+            img = shots[ci]
+            # zoom « coup de poing » à chaque coupe + poussée lente + pulsation sur chaque temps
+            z = 1.0 + 0.07 * math.exp(-dt * 10) + 0.025 * dt + 0.012 * pulse
+            sw, sh = int(W / z), int(H / z)
+            sx = (img.width - sw) // 2
+            sy = (img.height - sh) // 2
+            fr = img.crop((sx, sy, sx + sw, sy + sh)).resize((W, H), Image.BILINEAR)
+            fr = Image.composite(fr, black, vign)
             si = bisect.bisect_right(sub_starts, t) - 1
             if si >= 0 and t < subs[si]["end"]:
-                draw_subtitle(d, subs[si], keywords, f_sub)
-        if t > dur - 1.6 and ep["partie"] <= ep["total"]:
-            draw_centered(d, 1380, end_txt, f_tag, YELLOW, 6)
-
-        # bandeau série / partie en haut
-        tw = text_w(d, tag, f_tag)
-        d.rectangle(((W - tw) / 2 - 26, 228, (W + tw) / 2 + 26, 308), fill=YELLOW)
-        d.text(((W - tw) / 2, 236), tag, font=f_tag, fill=BLACK)
-        draw_centered(d, 1610, "MÉMOIRES ANTIQUES", f_brand, (255, 204, 0), 0)
+                draw_subtitle(ImageDraw.Draw(fr), subs[si], keywords, f_sub, t)
 
         if dt < 0.07 and ci > 0:
             a = 0.5 if round(t0, 1) in strong else 0.32
