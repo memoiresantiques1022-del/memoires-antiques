@@ -6,7 +6,7 @@ from pathlib import Path
 import tts
 from render import MUSIC
 
-TEXT = ("Il a avalé ses propres enfants. Vivants. Et ce n'était que le début. "
+TEXT = ("Ce père a avalé ses cinq enfants. Vivants. Et il avait une raison. "
         "Avant les dieux de l'Olympe, le monde appartenait aux Titans.")
 VOICES = {
     "1-henri": {"name": "fr-FR-HenriNeural", "rate": "+15%", "pitch": "-8Hz"},

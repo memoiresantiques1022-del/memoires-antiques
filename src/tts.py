@@ -6,7 +6,7 @@ from pathlib import Path
 import edge_tts
 
 # Voix grave, dramatique et rapide
-VOICE = {"name": "fr-FR-HenriNeural", "rate": "+15%", "pitch": "-8Hz"}
+VOICE = {"name": "fr-FR-RemyMultilingualNeural", "rate": "+12%", "pitch": "-6Hz"}
 
 
 async def _synth(text: str, out: Path, voice: dict) -> list[dict]:

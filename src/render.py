@@ -185,7 +185,7 @@ def render(story_path: Path, outdir: Path, fake_voice: bool = False) -> Path:
         if norm(w["text"]) not in keywords:
             continue
         ci = min(range(len(cuts)), key=lambda i: abs(cuts[i] - w["start"]))
-        if abs(cuts[ci] - w["start"]) < 0.3 and ci - last >= 4 and ci > 0:
+        if abs(cuts[ci] - w["start"]) < 0.45 and ci - last >= 4:
             cards[ci] = make_card(w["text"].upper(), BEBAS)
             last = ci
     sub_starts = [s["start"] for s in subs]
