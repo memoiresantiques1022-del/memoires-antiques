@@ -1,0 +1,43 @@
+name: Aperçu (vidéo test + voix)
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apercu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer ffmpeg et les dépendances
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -r requirements.txt
+      - name: Échantillons de voix
+        working-directory: src
+        run: python voice_samples.py ../out
+      - name: Vidéo test (Cronos, partie 1)
+        working-directory: src
+        run: |
+          python render.py ../stories/cronos/partie-1.yaml -o ../out
+          python frames.py ../out/cronos-p1.mp4 ../out/cronos-p1-planche.jpg 0.4 1.0 2.5 6 13 20 28 40 55
+      - name: Publier l'aperçu (release « apercu »)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apercu --yes --cleanup-tag || true
+          gh release create apercu --prerelease --target "$GITHUB_SHA" \
+            --title "Aperçu ($GITHUB_REF_NAME)" --notes "Vidéo test et échantillons de voix générés par GitHub Actions." \
+            out/*.mp4 out/*.mp3 out/*.jpg out/*.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apercu
+          path: out/
